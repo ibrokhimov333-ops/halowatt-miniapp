@@ -2,7 +2,7 @@
 // API_URL — Make webhook manzili (Bito ulangandan keyin qo'yiladi).
 // Bo'sh bo'lsa, sahifa namuna ma'lumotlar bilan ochiladi.
 window.HW_CONFIG = {
-  API_URL: "",
+  API_URL: "https://hook.eu1.make.com/9t9j9j0r7m3czv1u6nec44dvcpozc73x",
   BRANDS: ["Hikvision", "HiLook", "Ezviz", "Mercusys", "Tapo"],
   BRANCHES: {
     q1: {

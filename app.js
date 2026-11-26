@@ -53,12 +53,9 @@
   // ---------- API ----------
   function api(action, extra) {
     if (DEMO) return Promise.resolve(demo(action, extra));
-    var body = Object.assign({ action: action, bot: BOT, initData: tg ? tg.initData : "" }, extra || {});
-    return fetch(CFG.API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=UTF-8" },
-      body: JSON.stringify(body)
-    }).then(function (r) {
+    var body = new URLSearchParams(Object.assign({ action: action, bot: BOT, initData: (tg && tg.initData) || "" }, extra || {}));
+    return fetch(CFG.API_URL, { method: "POST", body: body }).then(function (r) {
+      if (r.status === 401) { var e = new Error("auth"); e.auth = true; throw e; }
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     });
@@ -84,8 +81,9 @@
     if (b) setTab(b.getAttribute("data-tab"));
   });
 
-  function loading() { view.innerHTML = '<div class="loading">Yuklanmoqda…</div>'; }
-  function error(msg) {
+  function loading() { view.innerHTML = '<div class="loading">Ma\'lumotlar yuklanmoqda…</div>'; }
+  function error(msg, e) {
+    if (e && e.auth) msg = "Mini ilovani Telegram'dagi Halowatt botidan qayta oching.";
     view.innerHTML = '<div class="err">' + esc(msg || "Ma'lumotni olib bo'lmadi. Birozdan keyin qayta oching.") +
       '</div><button type="button" class="btn primary" id="retry">Qayta urinish</button>';
     document.getElementById("retry").onclick = function () { state.me = null; state.catalog = null; setTab(state.tab); };
@@ -93,7 +91,7 @@
 
   function getMe() {
     if (state.me) return Promise.resolve(state.me);
-    return api("me").then(function (d) { state.me = d; return d; });
+    return api("init").then(function (d) { state.me = d; if (d && d.catalog) state.catalog = d.catalog; return d; });
   }
 
   function renderNotRegistered() {
@@ -116,13 +114,13 @@
       var c = d.customer || {};
       var rows = (d.receipts || []).map(function (r) {
         return '<button type="button" class="row" data-id="' + esc(r.id) + '"><span class="l"><span class="t">Chek ' + esc(r.uuid) +
-          '</span><span class="s">' + esc(r.date) + ' · ' + esc(r.items) + ' ta mahsulot</span></span><span class="v">' + money(r.total) + '</span></button>';
+          '</span><span class="s">' + esc(r.date) + ' · ' + esc(r.items) + ' dona' + (r.refund ? ' · qaytarish' : '') + '</span></span><span class="v">' + money(r.total) + '</span></button>';
       }).join("");
       view.innerHTML =
         '<div class="hello"><span>Assalomu alaykum,</span><h1>' + esc(c.name) + '</h1></div>' +
         '<section class="dark"><div><div class="lbl">Joriy qarzingiz</div><div class="big">' + debtText(d.balance) + '</div></div>' +
-        '<div class="split"><div><small>Shu oy xaridlar</small><b>' + money(d.month && d.month.purchases) + '</b></div>' +
-        '<div><small>Shu oy to\'lovlar</small><b class="pos">' + money(d.month && d.month.payments) + '</b></div></div></section>' +
+        (d.month ? '<div class="split"><div><small>Shu oy xaridlar</small><b>' + money(d.month.purchases) + '</b></div>' +
+        '<div><small>Shu oy to\'lovlar</small><b class="pos">' + money(d.month.payments) + '</b></div></div>' : '') + '</section>' +
         '<section style="display:flex;flex-direction:column;gap:10px"><div class="head-row"><h2>Oxirgi cheklar</h2></div>' +
         '<div class="card list">' + (rows || '<div class="empty">Hozircha chek yo\'q</div>') + '</div></section>' +
         (d.excelUrl ? '<a class="btn primary" id="xls" href="#">' + ICON.dl + 'Excel hisobotni yuklab olish</a>' : "");
@@ -131,7 +129,7 @@
       });
       var x = document.getElementById("xls");
       if (x) x.onclick = function (e) { e.preventDefault(); openLink(d.excelUrl); };
-    }).catch(function () { error(); });
+    }).catch(function (e) { error(null, e); });
   }
 
   function renderChek(id) {
@@ -158,9 +156,9 @@
         '<div class="total"><span style="font-size:15px;font-weight:800">To\'lashingiz kerak</span><b>' + money(r.toPay) + '</b></div></section>' +
         '<section class="dark" style="padding:16px;gap:10px"><div class="line"><span>To\'landi</span><b>' + money(r.paid) + '</b></div>' +
         '<div class="line"><span>Qarzga yozildi</span><b>' + money(-Math.abs(r.debtAdded || 0)) + '</b></div>' +
-        '<div class="line sep"><span>Chekdan keyingi qarzingiz</span><b>' + debtText(r.balanceAfter) + '</b></div></section>';
+        (r.balanceAfter != null ? '<div class="line sep"><span>Chekdan keyingi qarzingiz</span><b>' + debtText(r.balanceAfter) + '</b></div>' : '') + '</section>';
       document.getElementById("back").onclick = backHandler;
-    }).catch(function () { error(); });
+    }).catch(function (e) { error(null, e); });
   }
   function backHandler() { setTab("hisob"); }
 
@@ -171,13 +169,14 @@
       loading();
       return getMe().then(function (me) {
         if (!me || me.registered === false) return renderNotRegistered();
-        return api("catalog").then(function (d) { state.catalog = d; renderKatalog(); });
-      }).catch(function () { error(); });
+        if (!state.catalog) state.catalog = { items: [], top: {} };
+        renderKatalog();
+      }).catch(function (e) { error(null, e); });
     }
     var d = state.catalog;
     var brands = ["Hammasi"].concat(CFG.BRANDS);
     view.innerHTML =
-      '<div class="head-row"><h1>Katalog</h1><span class="muted" style="font-weight:600">Omborda mavjudlari</span></div>' +
+      '<div class="head-row"><h1>Katalog</h1><span class="muted" style="font-weight:600">' + esc(updatedText(d.updated)) + '</span></div>' +
       '<div class="field"><label for="q">Qidiruv</label><input id="q" type="search" placeholder="Model yoki nom, masalan 1043" value="' + esc(state.q) + '" autocomplete="off"></div>' +
       '<div class="chips" id="chips">' + brands.map(function (b) {
         return '<button type="button" class="chip" data-b="' + esc(b) + '" aria-pressed="' + (b === state.brand) + '">' + esc(b) + '</button>';
@@ -196,8 +195,16 @@
     drawResults();
   }
 
+  function updatedText(iso) {
+    if (!iso || iso === "namuna") return "Omborda mavjudlari";
+    var d = new Date(iso);
+    if (isNaN(d)) return "Omborda mavjudlari";
+    var t = new Date(d.getTime() + 5 * 3600e3);
+    var hh = String(t.getUTCHours()).padStart(2, "0"), mm = String(t.getUTCMinutes()).padStart(2, "0");
+    return "Yangilandi: " + hh + ":" + mm;
+  }
   function thumb(img) {
-    return '<div class="thumb">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy">' : '<span class="ph">Rasm</span>') + '</div>';
+    return img ? '<div class="thumb"><img src="' + esc(img) + '" alt="" loading="lazy"></div>' : '';
   }
 
   function drawResults() {
@@ -262,6 +269,11 @@
 
   // ---------- demo data ----------
   function demo(action, extra) {
+    if (action === "init") {
+      var me = demo("me");
+      me.catalog = demo("catalog");
+      return me;
+    }
     if (action === "me") {
       return {
         registered: true,
@@ -300,5 +312,12 @@
     return {};
   }
 
-  setTab("hisob");
+  if (!DEMO && !(tg && tg.initData)) {
+    tabs.hidden = true;
+    view.className = "view center";
+    view.innerHTML = '<img src="assets/mark-green.png" alt="" aria-hidden="true" style="width:96px;height:auto">' +
+      '<h1>Telegram orqali oching</h1><p class="muted" style="margin:0;font-size:15px;line-height:1.5">Bu sahifa Halowatt Telegram botining ichida ishlaydi. Botni oching va pastdagi tugmani bosing.</p>';
+  } else {
+    setTab("hisob");
+  }
 })();
