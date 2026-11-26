@@ -107,10 +107,21 @@
     document.getElementById("toBot").onclick = function () { if (tg) tg.close(); };
   }
 
+  function renderNotAllowed() {
+    tabs.hidden = true;
+    view.className = "view center";
+    view.innerHTML =
+      '<img src="assets/mark-green.png" alt="" aria-hidden="true" style="width:96px;height:auto">' +
+      '<h1>Ustalar va do\'konlar uchun</h1>' +
+      '<p class="muted" style="margin:0;font-size:15px;line-height:1.5">Bu bo\'lim Halowatt bilan ishlaydigan ustalar va do\'konlar uchun. Hamkor bo\'lishni xohlasangiz, biz bilan bog\'laning.</p>' +
+      BR.phones.map(function (p) { return '<a class="btn primary" href="' + tel(p) + '">' + ICON.phone + esc(p) + '</a>'; }).join("");
+  }
+
   function renderHisob() {
     loading();
     getMe().then(function (d) {
       if (!d || d.registered === false) return renderNotRegistered();
+      if (d.allowed === false) return renderNotAllowed();
       var c = d.customer || {};
       var rows = (d.receipts || []).map(function (r) {
         return '<button type="button" class="row" data-id="' + esc(r.id) + '"><span class="l"><span class="t">Chek ' + esc(r.uuid) +
@@ -169,6 +180,7 @@
       loading();
       return getMe().then(function (me) {
         if (!me || me.registered === false) return renderNotRegistered();
+        if (me.allowed === false) return renderNotAllowed();
         if (!state.catalog) state.catalog = { items: [], top: {} };
         renderKatalog();
       }).catch(function (e) { error(null, e); });
